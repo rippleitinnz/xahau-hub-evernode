@@ -8,3 +8,5 @@ node_modules/
 bundle/
 *.bak.*
 *token*
+contract/hp.cfg.override
+contract/install.sh
