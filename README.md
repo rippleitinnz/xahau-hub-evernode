@@ -18,6 +18,7 @@ Everything is driven from your machine with `client/hub-client.js`.
 ## Contents
 
 - [How it works](#how-it-works)
+- [Repository layout](#repository-layout)
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Choosing a host](#choosing-a-host)
@@ -55,12 +56,40 @@ client/hub-client.js ── HotPocket ws ───►        ├─ configure / 
   outside HotPocket's replicated state, so they stay put across rounds,
   restarts and contract updates.
 
+## Repository layout
+
+```
+contract/
+  index.js                minimal HotPocket entry point (never self-updated)
+  app.js                  hub logic: configure, install, start/stop, status, logs, update
+  xahaud.cfg.template     xahaud config with {{PLACEHOLDERS}}
+  hp.cfg.override.json    HotPocket settings applied at bundle time (read requests on, roundtime)
+  hp.init.cfg.json        initial HotPocket config (log level, consensus, no peer discovery)
+  package.json            hotpocket-nodejs-contract 0.7.4
+client/
+  hub-client.js           all commands
+  hub.json.example        settings template
+  validators-xahau.txt    Xahau validator list publishers
+  hub-check-external.sh   checks the peer port from outside (needs curl + jq)
+scripts/
+  deploy.sh               acquire + deploy one instance; writes instance.json, client/hub.json
+  extend.sh               extend the lease
+  parse-instance.js       evdevkit output -> instance.json
+  write-hub-json.js       instance.json -> client/hub.json
+.env.example              template for your secrets
+```
+
+Created at deploy time and git-ignored: `.env`, `instance.json`,
+`client/hub.json`, `contract/authorized_pubkey.txt`, `deploy-*.log`, `bundle/`,
+plus `contract/hp.cfg.override` and `contract/install.sh`, which `evdevkit`
+writes into the contract folder while bundling.
+
 ## Requirements
 
 - **Node.js 20+** and **evdevkit**: `npm i -g evdevkit`
 - **A Xahau account with EVR** to pay for the lease. This is your tenant account.
 - **A HotPocket management key**: `evdevkit keygen` prints a key pair.
-- **git**, to clone this repo.
+- **git**, to clone this repo, and **jq** if you use `hub-check-external.sh`.
 
 ## Quick start
 
@@ -99,7 +128,15 @@ export anything.
 
 ## Choosing a host
 
-Each Evernode host splits its resources evenly across `maxInstances`. Per instance:
+Use the **Evernode Host Discovery API** at
+[api.onledger.net](https://api.onledger.net). It indexes every Evernode host
+(resources, free slots, lease price, country, reachability) and is refreshed
+continuously from the network.
+
+### What an instance gets
+
+A host splits its resources evenly across `maxInstances`. The API's `ramMb`,
+`diskMb` and `cpuMicrosec` are **host totals**, so per instance:
 
 | Resource | Formula |
 |---|---|
@@ -108,25 +145,59 @@ Each Evernode host splits its resources evenly across `maxInstances`. Per instan
 | CPU cores | `cpuCount × (cpuMicrosec / 1,000,000) / maxInstances` |
 
 `cpuMicrosec` is the share of the whole machine given to all instances, out of
-1,000,000 (see Sashimono's `user-cgcreate.sh`). A host showing
-`cpuMicrosec 800000` on 8 cores with 3 instances gives each one about 2.1 cores.
+1,000,000 (see Sashimono's `user-cgcreate.sh`). For example, `cpuMicrosec 800000`
+on 8 cores with 3 instances gives each instance about 2.1 cores.
 
-For a small xahaud hub (`nodeSize tiny`, 256-ledger history), plan on:
-- **2 GB or more of RAM** (a hub ran at about 1.4 GB RSS)
-- **1 core or more**
-- **10 GB or more of disk**
+For a small xahaud hub (`nodeSize tiny`, 256-ledger history), plan on **2 GB
+or more of RAM**, **1 core or more** and **10 GB or more of disk** per instance.
+A hub ran at about 1.4 GB RSS.
 
-To look hosts up: `evdevkit hostinfo -h <host_r_address>` for one host, or
-`evdevkit list -l 50` to browse (`-o <key>` orders the list, `-p <props>` picks columns).
+### Find candidates
 
-After deploying, `status` → `resources` shows what the instance actually gets
-(see [Troubleshooting](#troubleshooting) on `unlimited`).
+The API filters on host totals (`minRam`, `minDisk` in MB, `minSlots`,
+`country`, `maxLease` in drops), so let it narrow the list, then work out the
+per-instance figures with `jq`:
+
+```bash
+curl -s "https://api.onledger.net/hosts?active=true&minSlots=1&minRam=4096&minDisk=20480&sortBy=ramMb&sortDir=desc&limit=100&fields=address,domain,countryCode,availableInstances,maxInstances,ramMb,diskMb,cpuCount,cpuMicrosec,leaseDrops,usability_status" \
+| jq -r '
+  .hosts[] | select(.maxInstances > 0)
+  | { address, domain, cc: .countryCode, free: .availableInstances,
+      ram:   (.ramMb  / .maxInstances | floor),
+      disk:  (.diskMb / .maxInstances | floor),
+      cores: (.cpuCount * .cpuMicrosec / 1000000 / .maxInstances * 10 | floor / 10),
+      evr:   ((.leaseDrops // 0) / 1000000),
+      use:   (.usability_status // "-") }
+  | select(.ram >= 2048 and .cores >= 1)
+  | [.address, .domain, .cc, .free, "\(.ram)MB", "\(.disk)MB", "\(.cores)c", "\(.evr)EVR", .use] | @tsv' \
+| column -t
+```
+
+Prefer hosts the API marks `usable`, meaning their ports were reachable when
+scanned. Add `&country=AU` (any ISO code) to stay close to your peers.
+
+Look at one host, or compare a few:
+
+```bash
+curl -s "https://api.onledger.net/hosts/<host_r_address>" | jq .
+curl -s "https://api.onledger.net/hosts/compare?addresses=<addr1>,<addr2>" | jq .
+```
+
+The API page has the full endpoint list and an interactive query builder.
+
+### Check what you actually got
+
+After deploying, `node hub-client.js status` → `resources` shows the
+instance's limits as seen from inside (see [Troubleshooting](#troubleshooting)
+on `unlimited`).
 
 ## Configuration
 
 ### `client/hub.json`
 
-| Field | Default | Meaning |
+Values in `hub.json.example`, which `deploy.sh` copies to `hub.json`:
+
+| Field | Example | Meaning |
 |---|---|---|
 | `nodes` | from `instance.json` | `{ "<instance_pubkey>": { "gpTcpPort": <port> } }`. Nodes not listed are disabled. |
 | `nodeSize` | `tiny` | xahaud `[node_size]`: `tiny` / `small` / `medium` / `large` / `huge` |
@@ -136,7 +207,10 @@ After deploying, `status` → `resources` shows what the instance actually gets
 | `binUrl` | build.xahau.tech release | where the instance downloads xahaud |
 | `binSha256` | matching hash | the binary must match this, or it's rejected |
 | `validatorsFile` | `./validators-xahau.txt` | sent to the instance on `configure` |
-| `autostart` | `false` | per-round watchdog (also `autostart on|off`) |
+| `autostart` | `false` | per-round watchdog (also `autostart on` / `autostart off`) |
+
+Fields you leave out keep their stored value, or the contract's built-in
+default the first time (`onlineDelete 512`, `ledgerHistory 256`, `peersMax 40`).
 
 Apply a change:
 
@@ -229,9 +303,12 @@ lease runs out, the host removes the instance and everything on it.
 ```
 
 That runs `evdevkit extend-instance <host> <instance-name> -m 24` from
-`instance.json`, paid from `EV_TENANT_SECRET`, and prints the new expiry
-moment. Extend well before expiry. A lapsed instance can't be revived, only
-re-deployed with a full resync.
+`instance.json`, paid from `EV_TENANT_SECRET`. Extend well before expiry. A
+lapsed instance can't be revived, only re-deployed with a full resync.
+
+`deploy.sh` refuses to run while `instance.json` exists, so you can't
+accidentally pay for a second instance. To deploy a replacement, move the old
+file aside first (`mv instance.json instance.json.old`).
 
 To extend several instances at once, evdevkit also takes a file of
 `<host-address>:<instance-name>:<moments>` lines: `evdevkit extend <file>`.
