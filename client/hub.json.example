@@ -1,0 +1,14 @@
+{
+  "comment": "scripts/deploy.sh writes client/hub.json from this, filling nodes from instance.json.",
+  "nodes": {
+    "INSTANCE_PUBKEY": { "gpTcpPort": 0 }
+  },
+  "nodeSize": "tiny",
+  "onlineDelete": 256,
+  "ledgerHistory": 256,
+  "peersMax": 12,
+  "binUrl": "https://build.xahau.tech/2026.10.13-release%2B4119",
+  "binSha256": "1c5b2988c88c9a49abb95bc8974289f253167cf0b5121d7412b60b37533d0d2a",
+  "validatorsFile": "./validators-xahau.txt",
+  "autostart": false
+}

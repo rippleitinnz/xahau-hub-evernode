@@ -1,0 +1,9 @@
+{
+  "name": "xahau-hub-contract",
+  "version": "2.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "hotpocket-nodejs-contract": "0.7.4"
+  }
+}

@@ -1,0 +1,10 @@
+.env
+instance.json
+deploy-*.log
+contract/authorized_pubkey.txt
+client/hub.json
+client/hub.json.bak.*
+node_modules/
+bundle/
+*.bak.*
+*token*

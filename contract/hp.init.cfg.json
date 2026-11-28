@@ -1,0 +1,16 @@
+{
+  "contract": {
+    "consensus": {
+      "roundtime": 5000,
+      "threshold": 66
+    }
+  },
+  "mesh": {
+    "peer_discovery": {
+      "enabled": false
+    }
+  },
+  "log": {
+    "log_level": "inf"
+  }
+}

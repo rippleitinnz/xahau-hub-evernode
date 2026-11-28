@@ -1,0 +1,80 @@
+# Private UNL hub profile: NuDB on disk, no tx tables, no pathfinding,
+# not advertised, no walk-in peers (reserved and fixed peers only inbound).
+
+[server]
+port_peer
+port_rpc_admin_local
+
+[port_peer]
+port = {{GP_TCP_PORT}}
+ip = 0.0.0.0
+protocol = peer
+
+[port_rpc_admin_local]
+port = {{RPC_PORT}}
+ip = 127.0.0.1
+admin = 127.0.0.1
+protocol = http
+
+[network_id]
+21337
+
+[node_size]
+{{NODE_SIZE}}
+
+[node_db]
+type = NuDB
+path = {{DB}}/nudb
+online_delete = {{ONLINE_DELETE}}
+advisory_delete = 0
+
+[ledger_tx_tables]
+use_tx_tables = 0
+
+[ledger_history]
+{{LEDGER_HISTORY}}
+
+[fetch_depth]
+{{LEDGER_HISTORY}}
+
+[database_path]
+{{DB}}
+
+[debug_logfile]
+{{LOG}}/debug.log
+
+[path_search_max]
+0
+
+# Small public hub: peers_max 12 = 10 outbound + 2 inbound, plus reserved peers.
+[peer_private]
+0
+
+[peers_max]
+{{PEERS_MAX}}
+
+[compression]
+true
+
+[relay_proposals]
+trusted
+
+[relay_validations]
+trusted
+
+[ips]
+hubs.xahau.as16089.net 21337
+
+[validators_file]
+validators-xahau.txt
+
+[sntp_servers]
+time.cloudflare.com
+time.google.com
+pool.ntp.org
+
+[ssl_verify]
+1
+
+[rpc_startup]
+{ "command": "log_level", "severity": "warning" }

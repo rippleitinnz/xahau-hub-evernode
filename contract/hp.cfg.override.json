@@ -1,0 +1,11 @@
+{
+  "contract": {
+    "bin_path": "/usr/bin/node",
+    "bin_args": "index.js",
+    "read_request_exec": true,
+    "consensus": {
+      "roundtime": 5000,
+      "threshold": 66
+    }
+  }
+}
