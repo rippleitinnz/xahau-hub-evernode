@@ -22,7 +22,7 @@
 // A single-instance deploy simply lists its one node.
 // =============================================================================
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.0.1';
 
 const fs = require('fs');
 const os = require('os');
@@ -47,13 +47,15 @@ const DL_STATUS = path.join(HUB, 'download.json');
 const DOWNLOADER = path.join(HUB, 'downloader.js');
 const HP_ROUND = path.join(HUB, 'hp-round.json');   // lcl + UNL saved each consensus round
 const RPC_PORT = 5009;
+// HotPocket's own logs (hp.log, contract stdout/stderr) as seen from inside the instance.
+const HP_LOG_DIR = process.env.XAHAU_HP_LOG_DIR || '/contract/log';
 const RESTART_BACKOFF_MS = 30000;
 
 // Files `update` may replace in contract state. index.js is deliberately not
 // on the list: a broken entry point can't be fixed from inside the contract.
 const UPDATABLE = new Set(['app.js', 'xahaud.cfg.template']);
 
-const READ_CMDS = new Set(['status', 'dlstatus', 'log', 'result', 'config', 'version']);
+const READ_CMDS = new Set(['status', 'dlstatus', 'log', 'result', 'config', 'version', 'hplog']);
 const MUTATE_CMDS = new Set(['configure', 'install', 'start', 'stop', 'restart', 'autostart', 'reserve', 'rpc', 'update']);
 
 const DEFAULTS = {
@@ -469,6 +471,26 @@ async function status(myKey, ctx) {
   };
 }
 
+// List files under HP_LOG_DIR (3 levels) so you can see what HotPocket writes without guessing names.
+function listLogs(dir, base = dir, depth = 0, out = []) {
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory() && depth < 3) listLogs(p, base, depth + 1, out);
+    else if (e.isFile()) { try { const st = fs.statSync(p); out.push({ file: path.relative(base, p), kb: Math.round(st.size / 1024), modified: st.mtime.toISOString() }); } catch { /* ignore */ } }
+  }
+  return out;
+}
+
+function hplog(msg) {
+  if (!msg.file) return { ok: true, dir: HP_LOG_DIR, files: listLogs(HP_LOG_DIR).sort((a, b) => b.modified.localeCompare(a.modified)) };
+  const target = path.resolve(HP_LOG_DIR, String(msg.file));
+  if (!target.startsWith(path.resolve(HP_LOG_DIR) + path.sep)) return { error: 'file must be inside ' + HP_LOG_DIR };
+  const n = Math.min(parseInt(msg.lines, 10) || 50, 500);
+  return { ok: true, file: path.relative(HP_LOG_DIR, target), log: tail(target, n) };
+}
+
 function tail(file, lines) {
   try {
     const fd = fs.openSync(file, 'r');
@@ -519,6 +541,7 @@ async function read(msg, myKey, ctx) {
   switch (msg.cmd) {
     case 'status': return status(myKey, ctx);
     case 'version': return { ok: true, node: myKey, appVersion: APP_VERSION };
+    case 'hplog': return { node: myKey, ...hplog(msg) };
     case 'dlstatus': return { ok: true, node: myKey, download: readJson(DL_STATUS, null), binaryPresent: fs.existsSync(BIN) };
     case 'log': {
       const n = Math.min(parseInt(msg.lines, 10) || 50, 500);

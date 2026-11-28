@@ -16,7 +16,9 @@
 //   node hub-client.js start | stop | restart
 //   node hub-client.js autostart on|off
 //   node hub-client.js status | config | version | result
-//   node hub-client.js log [lines] [stdout]
+//   node hub-client.js log [lines] [stdout]                  xahaud debug.log / stdout
+//   node hub-client.js hplog                                 list HotPocket / contract log files
+//   node hub-client.js hplog <file> [lines]                  tail one of them
 //   node hub-client.js reserve reservations.txt     (lines: <node_pubkey> <description>)
 //   node hub-client.js rpc <method> ['{"json":"params"}']
 //   node hub-client.js update [app.js] [xahaud.cfg.template]   (default: both, from ../contract)
@@ -26,7 +28,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const READ_CMDS = new Set(['status', 'dlstatus', 'log', 'result', 'config', 'version']);
+const READ_CMDS = new Set(['status', 'dlstatus', 'log', 'result', 'config', 'version', 'hplog']);
 const UPDATABLE = ['app.js', 'xahaud.cfg.template'];
 
 function die(m) { console.error(m); process.exit(1); }
@@ -76,6 +78,7 @@ function buildPayload(cmd, args) {
       return { cmd, files };
     }
     case 'autostart': return { cmd, enabled: args[0] === 'on' };
+    case 'hplog': return args[0] ? { cmd, file: args[0], lines: parseInt(args[1], 10) || 50 } : { cmd };
     case 'log': return { cmd, lines: parseInt(args[0], 10) || 50, file: args[1] === 'stdout' ? 'stdout' : 'debug' };
     case 'reserve': {
       if (!args[0]) die('reserve <reservations.txt>');
@@ -98,7 +101,8 @@ function show(url, out) {
   console.log(`\n=== ${url} ===`);
   try {
     const o = typeof out === 'string' ? JSON.parse(out) : out;
-    if (o && o.cmd === 'log' && typeof o.log === 'string') { console.log(`node ${o.node}\n${o.log}`); return; }
+    if (o && (o.cmd === 'log' || o.cmd === 'hplog') && typeof o.log === 'string') { console.log(`node ${o.node}  ${o.file || ''}\n${o.log}`); return; }
+    if (o && o.cmd === 'hplog' && Array.isArray(o.files)) { console.log(`node ${o.node}  ${o.dir}`); for (const f of o.files) console.log(`  ${String(f.kb).padStart(8)} KB  ${f.modified}  ${f.file}`); return; }
     if (o && o.cmd === 'config') { console.log(`node ${o.node}\n--- hub.json ---\n${JSON.stringify(o.hub, null, 2)}\n--- xahaud.cfg ---\n${o.xahaudCfg || '(not rendered yet)'}`); return; }
     console.log(JSON.stringify(o, null, 2));
   } catch { console.log(out); }
